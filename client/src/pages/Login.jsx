@@ -77,6 +77,7 @@ export default function Login() {
             </Link>
           </div>
         </div>
+        <p className="text-center text-xs text-slate-400">PESITM · Department of CE &amp; CSD</p>
       </div>
     </div>
   );
