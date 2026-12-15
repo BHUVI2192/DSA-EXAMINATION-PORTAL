@@ -370,13 +370,15 @@ exports.skip = asyncHandler(async (req, res) => {
 
 // ------------------------------------------------------------------ violations
 exports.recordViolation = asyncHandler(async (req, res) => {
-  const { type, details } = req.body;
+  const { type, details, snapshot } = req.body;
   const session = req.examSession;
   const exam = req.exam;
   const counted = COUNTED_VIOLATIONS.includes(type);
+  const safeSnap = snapshot && snapshot.startsWith('data:image/jpeg;base64,') ? snapshot : null;
+  const storedDetails = safeSnap ? JSON.stringify({ text: details || '', snapshot: safeSnap }) : details || null;
 
   if (!counted) {
-    await prisma.examViolation.create({ data: { examId: exam.id, studentId: req.user.id, sessionId: session.id, usn: req.user.usn, type, counted: false, violationCount: session.violationCount, details: details || null } });
+    await prisma.examViolation.create({ data: { examId: exam.id, studentId: req.user.id, sessionId: session.id, usn: req.user.usn, type, counted: false, violationCount: session.violationCount, details: storedDetails } });
     return res.json({ counted: false, count: session.violationCount, max: exam.maxViolations, terminated: false });
   }
 
@@ -389,7 +391,7 @@ exports.recordViolation = asyncHandler(async (req, res) => {
   const result = await prisma.$transaction(async (tx) => {
     const updated = await tx.examSession.update({ where: { id: session.id }, data: { violationCount: { increment: 1 } } });
     await tx.examViolation.create({
-      data: { examId: exam.id, studentId: req.user.id, sessionId: session.id, usn: req.user.usn, type, counted: true, violationCount: updated.violationCount, details: details || null },
+      data: { examId: exam.id, studentId: req.user.id, sessionId: session.id, usn: req.user.usn, type, counted: true, violationCount: updated.violationCount, details: storedDetails },
     });
     let terminated = false;
     if (updated.violationCount >= exam.maxViolations) {

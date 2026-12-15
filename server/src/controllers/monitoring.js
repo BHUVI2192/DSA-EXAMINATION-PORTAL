@@ -72,14 +72,33 @@ exports.monitoring = asyncHandler(async (req, res) => {
   });
 });
 
+function unpackDetails(raw) {
+  if (!raw) return { detailsText: null, snapshot: null };
+  if (raw.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(raw);
+      return { detailsText: parsed.text || null, snapshot: parsed.snapshot || null };
+    } catch {
+      /* fall through */
+    }
+  }
+  return { detailsText: raw, snapshot: null };
+}
+
 exports.violations = asyncHandler(async (req, res) => {
   const where = { examId: req.params.id };
   if (req.query.studentId) where.studentId = String(req.query.studentId);
   const violations = await prisma.examViolation.findMany({
     where,
     orderBy: { createdAt: 'desc' },
-    take: 500,
-    select: { id: true, usn: true, type: true, counted: true, violationCount: true, details: true, createdAt: true, student: { select: { name: true } } },
+    take: 200,
+    select: { id: true, studentId: true, usn: true, type: true, counted: true, violationCount: true, details: true, createdAt: true, student: { select: { name: true } } },
   });
-  res.json({ violations: violations.map(({ student, ...v }) => ({ ...v, name: student.name })) });
+  res.json({
+    violations: violations.map(({ student, details, ...v }) => ({
+      ...v,
+      name: student.name,
+      ...unpackDetails(details),
+    })),
+  });
 });

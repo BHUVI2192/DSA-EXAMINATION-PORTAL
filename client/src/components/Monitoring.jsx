@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Activity, CheckCircle2, LogIn, Power, RefreshCw, ShieldAlert, Users, UserX } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Activity, Bell, CheckCircle2, LogIn, Power, RefreshCw, ShieldAlert, Users, UserX } from 'lucide-react';
 import api, { errMsg } from '../services/api';
 import { Badge, ConfirmDialog, ErrorBox, Modal, PageLoader, StatCard, StatusBadge, useToast } from './ui';
 import { fmtDateTime, fmtTime, timeAgo } from '../utils/format';
@@ -11,18 +11,37 @@ export default function Monitoring({ examId, refreshMs = 5000 }) {
   const [auto, setAuto] = useState(true);
   const [filter, setFilter] = useState('');
   const [vio, setVio] = useState(null); // { name, rows }
+  const [alerts, setAlerts] = useState([]);
   const [act, setAct] = useState(null); // { type, row }
   const [busy, setBusy] = useState(false);
+  const seenAlertIds = useRef(null);
 
   const load = useCallback(async () => {
     try {
-      const r = await api.get(`/admin/exams/${examId}/monitoring`);
+      const [r, vRes] = await Promise.all([
+        api.get(`/admin/exams/${examId}/monitoring`),
+        api.get(`/admin/exams/${examId}/violations`),
+      ]);
       setData(r.data);
+      const countedOrSnap = (vRes.data.violations || []).filter((v) => v.counted || v.snapshot);
+      if (seenAlertIds.current === null) {
+        seenAlertIds.current = new Set(countedOrSnap.map((v) => v.id));
+      } else {
+        for (const v of countedOrSnap) {
+          if (!seenAlertIds.current.has(v.id)) {
+            seenAlertIds.current.add(v.id);
+            if (v.type === 'LOOKING_AWAY') {
+              toast(`${v.name} (${v.usn}) looked away — snapshot captured`, 'error');
+            }
+          }
+        }
+      }
+      setAlerts(countedOrSnap.slice(0, 12));
       setError('');
     } catch (e) {
       setError(errMsg(e));
     }
-  }, [examId]);
+  }, [examId, toast]);
 
   useEffect(() => {
     load();
@@ -80,6 +99,33 @@ export default function Monitoring({ examId, refreshMs = 5000 }) {
       </div>
       {error && <ErrorBox message={error} />}
 
+      {alerts.length > 0 && (
+        <div className="card p-4">
+          <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-900">
+            <Bell className="h-4 w-4 text-amber-600" />
+            Proctoring Notifications &amp; Snapshots ({alerts.length})
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {alerts.map((a) => (
+              <div key={a.id} className="flex items-start gap-3 rounded-lg border border-slate-200 bg-slate-50 p-2.5">
+                {a.snapshot && (
+                  <img src={a.snapshot} alt={`${a.name} snapshot`} className="h-16 w-20 shrink-0 rounded border border-slate-200 object-cover" />
+                )}
+                <div className="min-w-0 flex-1 text-xs">
+                  <div className="truncate font-semibold text-slate-900">{a.name}</div>
+                  <div className="font-mono text-slate-500">{a.usn}</div>
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                    <Badge tone={a.counted ? 'red' : 'gray'}>{a.type.replace(/_/g, ' ')}</Badge>
+                    <span className="text-slate-500">#{a.violationCount}</span>
+                  </div>
+                  <div className="mt-1 text-[11px] text-slate-500">{fmtTime(a.createdAt)}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="card overflow-x-auto">
         <table className="min-w-full">
           <thead className="border-b border-slate-200"><tr>{['USN', 'Name', 'Online', 'Status', 'Started', 'Solved', 'Marks', 'Violations', 'Last seen', ''].map((h) => <th key={h} className="th">{h}</th>)}</tr></thead>
@@ -117,15 +163,16 @@ export default function Monitoring({ examId, refreshMs = 5000 }) {
         {vio && (
           <div className="max-h-96 overflow-y-auto">
             <table className="min-w-full">
-              <thead><tr>{['Time', 'Event', 'Counted', 'Count after'].map((h) => <th key={h} className="th">{h}</th>)}</tr></thead>
+              <thead><tr>{['Time', 'Event', 'Counted', 'Count after', 'Snapshot'].map((h) => <th key={h} className="th">{h}</th>)}</tr></thead>
               <tbody className="divide-y divide-slate-200">
-                {vio.rows.length === 0 && <tr><td colSpan={4} className="td text-center text-slate-500">No events</td></tr>}
+                {vio.rows.length === 0 && <tr><td colSpan={5} className="td text-center text-slate-500">No events</td></tr>}
                 {vio.rows.map((v) => (
                   <tr key={v.id}>
                     <td className="td whitespace-nowrap text-xs">{fmtDateTime(v.createdAt)}</td>
                     <td className="td">{v.type.replace(/_/g, ' ')}</td>
                     <td className="td">{v.counted ? <Badge tone="red">counted</Badge> : <Badge>info</Badge>}</td>
                     <td className="td">{v.violationCount}</td>
+                    <td className="td">{v.snapshot ? <img src={v.snapshot} alt="Snapshot" className="h-14 w-20 rounded border border-slate-200 object-cover" /> : <span className="text-xs text-slate-400">-</span>}</td>
                   </tr>
                 ))}
               </tbody>

@@ -284,14 +284,19 @@ export default function ExamRoom() {
   );
 
   const reportViolation = useCallback(
-    async (type) => {
+    async (type, details, snapshot) => {
       if (type === 'FULLSCREEN_EXIT') setNeedFs(true);
       if (violating.current) return;
       violating.current = true;
       setTimeout(() => { violating.current = false; }, 1600);
       await flushDraft();
       try {
-        const r = await api.post('/exams/violations', { examId, type });
+        const r = await api.post('/exams/violations', {
+          examId,
+          type,
+          ...(details ? { details } : {}),
+          ...(snapshot ? { snapshot } : {}),
+        });
         const d = r.data;
         setSession((s) => (s ? { ...s, violationCount: d.count } : s));
         if (d.terminated) return endExam('TERMINATED', `Terminated after ${d.count} violations.`);
@@ -304,11 +309,19 @@ export default function ExamRoom() {
     [examId, flushDraft, endExam, handleApiError]
   );
 
+  const handleFaceEvent = useCallback(
+    (type, details, snapshot) => {
+      if (type === 'LOOKING_AWAY') return reportViolation(type, details, snapshot);
+      return sendInfo(type, details);
+    },
+    [reportViolation, sendInfo]
+  );
+
   useExamSecurity({ active: phase === 'running', onViolation: reportViolation, onInfo: sendInfo });
   const face = useFaceProctor({
     enabled: phase === 'intro' || phase === 'running',
     trackingActive: phase === 'running',
-    onEvent: sendInfo,
+    onEvent: handleFaceEvent,
   });
 
   const reenterFullscreen = async () => {
@@ -712,7 +725,7 @@ export default function ExamRoom() {
             <div>
               <p>
                 Violation <b>{warn.count} of {warn.max}</b> recorded
-                ({warn.type === 'FULLSCREEN_EXIT' ? 'left full-screen' : warn.type === 'TAB_SWITCH' ? 'switched tab' : 'window lost focus'}).
+                ({warn.type === 'FULLSCREEN_EXIT' ? 'left full-screen' : warn.type === 'TAB_SWITCH' ? 'switched tab' : warn.type === 'LOOKING_AWAY' ? 'looked away from the screen' : 'window lost focus'}).
               </p>
               <p className="mt-2 text-red-700">
                 {warn.level === 'final' ? 'One more violation will terminate your examination immediately.' : `Your examination will be terminated after ${warn.max} violations.`}

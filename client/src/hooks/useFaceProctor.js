@@ -150,12 +150,26 @@ export default function useFaceProctor({ enabled, trackingActive, onEvent }) {
     const streaks = { NO_FACE: 0, LOOKING_AWAY: 0, FACE_MISMATCH: 0 };
     const lastSent = {};
 
-    const emit = (type, details) => {
+    const emit = (type, details, snapshot) => {
       const now = Date.now();
       const cooldown = type === 'MULTIPLE_FACES' ? 15000 : type === 'FACE_MISMATCH' ? 30000 : 20000;
       if (lastSent[type] && now - lastSent[type] < cooldown) return;
       lastSent[type] = now;
-      cbRef.current && cbRef.current(type, details);
+      cbRef.current && cbRef.current(type, details, snapshot);
+    };
+
+    const captureSnapshot = () => {
+      const v = videoElRef.current;
+      if (!v || v.readyState < 2 || v.videoWidth === 0) return null;
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = 240;
+        canvas.height = 180;
+        canvas.getContext('2d').drawImage(v, 0, 0, 240, 180);
+        return canvas.toDataURL('image/jpeg', 0.6);
+      } catch {
+        return null;
+      }
     };
 
     const boot = async () => {
@@ -234,7 +248,7 @@ export default function useFaceProctor({ enabled, trackingActive, onEvent }) {
           streaks.LOOKING_AWAY += 1;
           if (streaks.LOOKING_AWAY >= 2) {
             setAlert('LOOKING_AWAY');
-            emit('LOOKING_AWAY', `Head turned away (h=${hRatio.toFixed(2)}, v=${vRatio.toFixed(2)})`);
+            emit('LOOKING_AWAY', `Head turned away (h=${hRatio.toFixed(2)}, v=${vRatio.toFixed(2)})`, captureSnapshot());
             return;
           }
         } else {

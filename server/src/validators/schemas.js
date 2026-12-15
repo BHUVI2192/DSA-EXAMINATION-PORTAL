@@ -122,7 +122,7 @@ const code = {
   saveDraft: z.object({ examId: id, questionId: id, language: z.enum(LANGUAGES), code: z.string().max(100000) }),
 };
 
-const COUNTED_VIOLATIONS = ['FULLSCREEN_EXIT', 'TAB_SWITCH', 'WINDOW_BLUR'];
+const COUNTED_VIOLATIONS = ['FULLSCREEN_EXIT', 'TAB_SWITCH', 'WINDOW_BLUR', 'LOOKING_AWAY'];
 const INFO_EVENTS = [
   'COPY_ATTEMPT',
   'PASTE_ATTEMPT',
@@ -134,13 +134,13 @@ const INFO_EVENTS = [
   'CAMERA_DENIED',
   'NO_FACE',
   'MULTIPLE_FACES',
-  'LOOKING_AWAY',
   'FACE_MISMATCH',
 ];
 const violation = z.object({
   examId: id,
   type: z.enum([...COUNTED_VIOLATIONS, ...INFO_EVENTS]),
   details: z.string().max(300).optional(),
+  snapshot: z.string().max(120000).optional(),
 });
 
 module.exports = { auth, students, questions, exams, code, violation, COUNTED_VIOLATIONS, INFO_EVENTS };
