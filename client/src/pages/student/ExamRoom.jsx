@@ -646,13 +646,13 @@ export default function ExamRoom() {
               <button className="btn-primary btn-sm" onClick={submit} disabled={!qData || !!busy}>{busy === 'submit' ? <Spinner className="h-3.5 w-3.5" /> : <Send className="h-3.5 w-3.5" />} Submit</button>
             </div>
           </div>
-          <div className="min-h-0 flex-1 bg-[#1e1e1e]">{qData && <CodeEditor pathKey={qid} language={lang} value={code} onChange={onCode} />}</div>
+          <div className="min-h-0 flex-1 bg-white">{qData && <CodeEditor pathKey={qid} language={lang} value={code} onChange={onCode} />}</div>
 
           {/* results panel */}
           <div className={`border-t border-slate-200 bg-white ${panelOpen ? 'h-72' : 'h-9'} flex shrink-0 flex-col`}>
             <div className="flex items-center gap-1 border-b border-slate-200 px-2">
               {[['samples', 'Sample tests'], ['custom', 'Custom input'], ['submission', 'Submission result']].map(([k, label]) => (
-                <button key={k} onClick={() => { setTab(k); setPanelOpen(true); }} className={`px-3 py-2 text-xs font-medium ${tab === k && panelOpen ? 'border-b-2 border-accent-500 text-white' : 'text-slate-500 hover:text-slate-800'}`}>{label}</button>
+                <button key={k} onClick={() => { setTab(k); setPanelOpen(true); }} className={`px-3 py-2 text-xs font-medium ${tab === k && panelOpen ? 'border-b-2 border-accent-600 text-accent-600' : 'text-slate-500 hover:text-slate-800'}`}>{label}</button>
               ))}
               <button className="ml-auto rounded p-1 text-slate-500 hover:bg-slate-100" onClick={() => setPanelOpen((o) => !o)} aria-label="Toggle results panel">{panelOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronUp className="h-4 w-4" />}</button>
             </div>
@@ -689,9 +689,9 @@ export default function ExamRoom() {
 
       {/* fullscreen gate */}
       {needFs && (
-        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/90 p-6 text-center">
-          <div className="max-w-md">
-            <Maximize className="mx-auto h-10 w-10 text-amber-400" />
+        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-50/95 p-6 text-center">
+          <div className="card max-w-md p-8">
+            <Maximize className="mx-auto h-10 w-10 text-amber-500" />
             <h2 className="mt-3 text-xl font-semibold text-slate-900">Full-screen is required</h2>
             <p className="mt-2 text-sm text-slate-500">The timer is still running. Return to full-screen to continue.</p>
             <button className="btn-primary mt-5" onClick={reenterFullscreen}><Maximize className="h-4 w-4" /> Return to full-screen</button>

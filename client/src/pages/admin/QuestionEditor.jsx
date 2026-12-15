@@ -228,8 +228,8 @@ export default function QuestionEditor() {
             {tool.data.tests.map((t, i) => (
               <div key={t.id} className="rounded border border-slate-200 p-2">
                 <div className="mb-1 flex gap-2 text-xs text-slate-500">#{i + 1} <Badge>{t.kind}</Badge> <Badge tone={t.isPublic ? 'blue' : 'gray'}>{t.isPublic ? 'public' : 'hidden'}</Badge> {t.category}{t.referenceStatus && <Badge tone={t.referenceStatus === 'Accepted' ? 'green' : 'red'}>{t.referenceStatus}</Badge>}</div>
-                <pre className="max-h-32 overflow-auto rounded bg-black/40 p-2 font-mono text-xs">{String(t.input).slice(0, 1500)}</pre>
-                {t.expectedOutput != null && <pre className="mt-1 max-h-24 overflow-auto rounded bg-black/40 p-2 font-mono text-xs text-emerald-800">{String(t.expectedOutput).slice(0, 800)}</pre>}
+                <pre className="max-h-32 overflow-auto rounded bg-slate-100 p-2 font-mono text-xs text-slate-800">{String(t.input).slice(0, 1500)}</pre>
+                {t.expectedOutput != null && <pre className="mt-1 max-h-24 overflow-auto rounded bg-slate-100 p-2 font-mono text-xs text-emerald-800">{String(t.expectedOutput).slice(0, 800)}</pre>}
                 {t.referenceError && <pre className="mt-1 text-xs text-red-700">{t.referenceError}</pre>}
               </div>
             ))}
