@@ -1,0 +1,398 @@
+// DSA Examination Platform - Prisma schema (PostgreSQL / Supabase)
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL") // pooled connection (runtime)
+  directUrl = env("DIRECT_URL")   // direct connection (migrations)
+}
+
+enum Topic {
+  ARRAYS
+  STRINGS
+  STACKS
+  QUEUES
+  LINKED_LISTS
+  BINARY_TREES
+  BST
+  GRAPHS
+  HASHING
+  PRIORITY_QUEUES
+}
+
+enum Difficulty {
+  EASY
+  MEDIUM
+  HARD
+}
+
+enum ExamStatus {
+  DRAFT
+  PUBLISHED
+  RUNNING
+  STOPPED
+}
+
+enum SessionStatus {
+  IN_PROGRESS
+  SUBMITTED
+  EXPIRED
+  TERMINATED
+}
+
+enum SubmissionStatus {
+  ACCEPTED
+  PARTIAL
+  WRONG_ANSWER
+  COMPILATION_ERROR
+  RUNTIME_ERROR
+  TIME_LIMIT_EXCEEDED
+}
+
+enum TestVerdict {
+  PASSED
+  WRONG_ANSWER
+  TIME_LIMIT_EXCEEDED
+  RUNTIME_ERROR
+  COMPILATION_ERROR
+}
+
+enum TestCaseKind {
+  STATIC
+  TEMPLATE
+}
+
+model Admin {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  name         String
+  passwordHash String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model Student {
+  id                 String    @id @default(uuid())
+  usn                String    @unique
+  name               String
+  email              String?
+  passwordHash       String
+  mustChangePassword Boolean   @default(true)
+  isActive           Boolean   @default(true)
+  lastLoginAt        DateTime?
+  lastSeenAt         DateTime?
+  loginCount         Int       @default(0)
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  examStudents       ExamStudent[]
+  sessions           ExamSession[]
+  assignments        StudentQuestionAssignment[]
+  generatedTests     GeneratedTestCase[]
+  drafts             CodeDraft[]
+  submissions        Submission[]
+  violations         ExamViolation[]
+  resetTokens        PasswordResetToken[]
+
+  @@index([isActive])
+  @@index([lastSeenAt])
+}
+
+model Question {
+  id                String     @id @default(uuid())
+  title             String
+  topic             Topic
+  difficulty        Difficulty @default(MEDIUM)
+  statement         String     @db.Text
+  inputFormat       String     @default("") @db.Text
+  outputFormat      String     @default("") @db.Text
+  constraints       String     @default("") @db.Text
+  sampleInput       String     @default("") @db.Text
+  sampleOutput      String     @default("") @db.Text
+  notes             String?    @db.Text // explanation / evaluation notes (admin only)
+  maxMarks          Int        @default(10)
+  timeLimitSec      Float      @default(2)
+  memoryLimitKb     Int        @default(262144)
+  languages         String[]   @default(["c", "cpp", "java", "python"])
+  referenceSolution String?    @db.Text
+  referenceLanguage String     @default("python")
+  starterCode       Json?
+  isPublished       Boolean    @default(false)
+  isActive          Boolean    @default(true)
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+
+  testCases         TestCase[]
+  examQuestions     ExamQuestion[]
+  assignments       StudentQuestionAssignment[]
+  generatedTests    GeneratedTestCase[]
+  drafts            CodeDraft[]
+  submissions       Submission[]
+
+  @@index([topic])
+  @@index([isActive, isPublished])
+}
+
+model TestCase {
+  id             String       @id @default(uuid())
+  questionId     String
+  kind           TestCaseKind @default(STATIC)
+  isPublic       Boolean      @default(false)
+  category       String       @default("normal") // sample | normal | edge | large
+  input          String?      @db.Text           // STATIC only
+  expectedOutput String?      @db.Text           // STATIC (optional: computed from reference when empty)
+  template       Json?                           // TEMPLATE only (parameterised generator)
+  variantGroup   String?                         // static variants: one per group is picked per student
+  weight         Int          @default(1)
+  position       Int          @default(0)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  question       Question     @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  generated      GeneratedTestCase[]
+
+  @@index([questionId])
+}
+
+model Exam {
+  id                        String     @id @default(uuid())
+  title                     String
+  instructions              String?    @db.Text
+  durationMinutes           Int        @default(180)
+  startTime                 DateTime?
+  endTime                   DateTime?
+  status                    ExamStatus @default(DRAFT)
+  totalMarks                Int        @default(0)
+  maxViolations             Int        @default(3)
+  passPercent               Int        @default(40)
+  resultsReleased           Boolean    @default(false)
+  sequentialReveal          Boolean    @default(false)
+  maxSubmissionsPerQuestion Int        @default(15)
+  createdAt                 DateTime   @default(now())
+  updatedAt                 DateTime   @updatedAt
+
+  questions   ExamQuestion[]
+  students    ExamStudent[]
+  sessions    ExamSession[]
+  assignments StudentQuestionAssignment[]
+  generated   GeneratedTestCase[]
+  drafts      CodeDraft[]
+  submissions Submission[]
+  violations  ExamViolation[]
+
+  @@index([status])
+}
+
+model ExamQuestion {
+  id         String   @id @default(uuid())
+  examId     String
+  questionId String
+  position   Int      @default(0)
+  marks      Int?     // optional override of Question.maxMarks
+  createdAt  DateTime @default(now())
+
+  exam       Exam     @relation(fields: [examId], references: [id], onDelete: Cascade)
+  question   Question @relation(fields: [questionId], references: [id], onDelete: Restrict)
+
+  @@unique([examId, questionId])
+  @@index([questionId])
+}
+
+model ExamStudent {
+  id                String   @id @default(uuid())
+  examId            String
+  studentId         String
+  allowMultiSession Boolean  @default(false)
+  createdAt         DateTime @default(now())
+
+  exam              Exam     @relation(fields: [examId], references: [id], onDelete: Cascade)
+  student           Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([examId, studentId])
+  @@index([studentId])
+}
+
+model ExamSession {
+  id                String        @id @default(uuid())
+  examId            String
+  studentId         String
+  status            SessionStatus @default(IN_PROGRESS)
+  startedAt         DateTime      @default(now())
+  endsAt            DateTime
+  finishedAt        DateTime?
+  terminationReason String?
+  violationCount    Int           @default(0)
+  activeClientId    String?
+  lastHeartbeatAt   DateTime?
+  ip                String?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  exam              Exam          @relation(fields: [examId], references: [id], onDelete: Cascade)
+  student           Student       @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  violations        ExamViolation[]
+
+  @@unique([examId, studentId])
+  @@index([examId, status])
+  @@index([status, endsAt])
+}
+
+model StudentQuestionAssignment {
+  id         String   @id @default(uuid())
+  examId     String
+  studentId  String
+  questionId String
+  position   Int
+  seed       String
+  unlocked   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+
+  exam       Exam     @relation(fields: [examId], references: [id], onDelete: Cascade)
+  student    Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  question   Question @relation(fields: [questionId], references: [id], onDelete: Restrict)
+
+  @@unique([examId, studentId, questionId])
+  @@unique([examId, studentId, position])
+  @@index([examId, position])
+  @@index([questionId])
+}
+
+model GeneratedTestCase {
+  id             String   @id @default(uuid())
+  examId         String
+  studentId      String
+  questionId     String
+  testCaseId     String?
+  isPublic       Boolean  @default(false)
+  category       String   @default("normal")
+  weight         Int      @default(1)
+  position       Int      @default(0)
+  seed           String
+  input          String   @db.Text
+  expectedOutput String?  @db.Text
+  createdAt      DateTime @default(now())
+
+  exam           Exam     @relation(fields: [examId], references: [id], onDelete: Cascade)
+  student        Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  question       Question @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  testCase       TestCase? @relation(fields: [testCaseId], references: [id], onDelete: SetNull)
+  results        SubmissionResult[]
+
+  @@index([examId, studentId, questionId])
+  @@index([testCaseId])
+}
+
+model CodeDraft {
+  id         String   @id @default(uuid())
+  examId     String
+  studentId  String
+  questionId String
+  language   String
+  code       String   @db.Text
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  exam       Exam     @relation(fields: [examId], references: [id], onDelete: Cascade)
+  student    Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  question   Question @relation(fields: [questionId], references: [id], onDelete: Restrict)
+
+  @@unique([examId, studentId, questionId, language])
+  @@index([examId, studentId])
+}
+
+model Submission {
+  id            String           @id @default(uuid())
+  examId        String
+  studentId     String
+  questionId    String
+  language      String
+  sourceCode    String           @db.Text
+  status        SubmissionStatus
+  marks         Float            @default(0)
+  passedCount   Int              @default(0)
+  totalCount    Int              @default(0)
+  maxTimeMs     Int?
+  maxMemoryKb   Int?
+  compileOutput String?          @db.Text
+  createdAt     DateTime         @default(now())
+
+  exam          Exam             @relation(fields: [examId], references: [id], onDelete: Cascade)
+  student       Student          @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  question      Question         @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  results       SubmissionResult[]
+
+  @@index([examId, studentId, questionId])
+  @@index([examId, questionId])
+}
+
+model SubmissionResult {
+  id                  String      @id @default(uuid())
+  submissionId        String
+  generatedTestCaseId String?
+  position            Int         @default(0)
+  isPublic            Boolean     @default(false)
+  category            String      @default("normal")
+  weight              Int         @default(1)
+  verdict             TestVerdict
+  timeMs              Int?
+  memoryKb            Int?
+  stderr              String?     @db.Text
+  createdAt           DateTime    @default(now())
+
+  submission          Submission         @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  generatedTestCase   GeneratedTestCase? @relation(fields: [generatedTestCaseId], references: [id], onDelete: SetNull)
+
+  @@index([submissionId])
+}
+
+model ExamViolation {
+  id             String   @id @default(uuid())
+  examId         String
+  studentId      String
+  sessionId      String
+  usn            String
+  type           String
+  counted        Boolean  @default(true)
+  violationCount Int      @default(0)
+  details        String?
+  createdAt      DateTime @default(now())
+
+  exam           Exam        @relation(fields: [examId], references: [id], onDelete: Cascade)
+  student        Student     @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  session        ExamSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([examId, studentId])
+  @@index([sessionId, createdAt])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid())
+  studentId String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  student   Student   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@index([studentId])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  actorType  String   // ADMIN | STUDENT | SYSTEM
+  actorId    String?
+  action     String
+  entity     String?
+  entityId   String?
+  meta       Json?
+  ip         String?
+  createdAt  DateTime @default(now())
+
+  @@index([actorId])
+  @@index([entity, entityId])
+  @@index([action])
+  @@index([createdAt])
+}

@@ -1,0 +1,32 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+.theme-admin { --a400: 96 165 250; --a500: 59 130 246; --a600: 37 99 235; --a700: 29 78 216; }
+.theme-student { --a400: 96 165 250; --a500: 59 130 246; --a600: 37 99 235; --a700: 29 78 216; }
+
+html, body, #root { height: 100%; }
+body { @apply bg-slate-50 font-sans font-normal text-slate-900 antialiased; }
+
+@layer components {
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-md px-3.5 py-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500; }
+  .btn-primary { @apply btn bg-accent-600 text-white hover:bg-accent-700; }
+  .btn-secondary { @apply btn border border-slate-300 bg-white text-slate-700 hover:bg-slate-50; }
+  .btn-ghost { @apply btn text-slate-600 hover:bg-slate-100; }
+  .btn-danger { @apply btn bg-red-600 text-white hover:bg-red-700; }
+  .btn-sm { @apply px-2.5 py-1.5 text-xs; }
+  .input { @apply w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:border-accent-600 focus:outline-none focus:ring-1 focus:ring-accent-600 disabled:bg-slate-100 disabled:opacity-70; }
+  .label { @apply mb-1 block text-xs font-medium uppercase tracking-wide text-slate-500; }
+  .card { @apply rounded-lg border border-slate-200 bg-white shadow-sm; }
+  .th { @apply whitespace-nowrap px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500; }
+  .td { @apply px-3 py-2 text-sm text-slate-800; }
+  .badge { @apply inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium; }
+}
+
+/* Monaco / exam room */
+.exam-root { user-select: none; -webkit-user-select: none; }
+.exam-root .monaco-editor, .exam-root .monaco-editor * { user-select: text; -webkit-user-select: text; }
+.prose-q p { margin: 0 0 0.75rem; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 6px; }
+::-webkit-scrollbar-track { background: transparent; }

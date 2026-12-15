@@ -1,0 +1,25 @@
+# Render Blueprint for the API. The React client is deployed separately on Vercel (see README).
+services:
+  - type: web
+    name: dsa-exam-api
+    runtime: node
+    rootDir: server
+    plan: starter            # free plans sleep; use a paid plan during an exam
+    buildCommand: npm install && npx prisma generate && npx prisma migrate deploy
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - { key: NODE_ENV, value: production }
+      - { key: CLIENT_URL, sync: false }          # your Vercel URL, e.g. https://dsa-exam.vercel.app
+      - { key: JWT_SECRET, generateValue: true }
+      - { key: DATABASE_URL, sync: false }        # Supabase pooled string (port 6543)
+      - { key: DIRECT_URL, sync: false }          # Supabase direct string (port 5432)
+      - { key: JUDGE0_URL, sync: false }
+      - { key: JUDGE0_API_KEY, sync: false }
+      - { key: JUDGE0_AUTH_TOKEN, sync: false }
+      - { key: JUDGE0_MAX_CONCURRENT, value: "10" }
+      - { key: SMTP_HOST, value: smtp.gmail.com }
+      - { key: SMTP_PORT, value: "465" }
+      - { key: SMTP_USER, sync: false }
+      - { key: SMTP_PASS, sync: false }
+      - { key: SMTP_FROM, sync: false }
