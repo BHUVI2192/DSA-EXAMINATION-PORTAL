@@ -745,7 +745,7 @@ export default function ExamRoom() {
       {/* Always-visible live camera & mic indicator */}
       <div className="pointer-events-none fixed bottom-3 right-3 z-30 flex flex-col items-end gap-1">
         <div className={`overflow-hidden rounded-lg border bg-white shadow-lg ${face.alert ? 'border-amber-400 ring-2 ring-amber-300' : 'border-slate-300'}`}>
-          <video ref={face.attachVideo} autoPlay muted playsInline className="h-40 w-52 -scale-x-100 bg-slate-900 object-cover" />
+          <video ref={face.attachVideo} autoPlay muted playsInline className="h-52 w-72 -scale-x-100 bg-slate-900 object-cover" />
           <div className={`flex items-center justify-between px-2.5 py-1 text-xs font-medium ${face.alert ? 'bg-amber-100 text-amber-800' : face.modelStatus === 'error' ? 'bg-red-50 text-red-700' : 'bg-slate-50 text-slate-700'}`}>
             <span>
               {face.alert
