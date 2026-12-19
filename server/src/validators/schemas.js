@@ -122,7 +122,15 @@ const code = {
   saveDraft: z.object({ examId: id, questionId: id, language: z.enum(LANGUAGES), code: z.string().max(100000) }),
 };
 
-const COUNTED_VIOLATIONS = ['FULLSCREEN_EXIT', 'TAB_SWITCH', 'WINDOW_BLUR', 'LOOKING_AWAY'];
+const COUNTED_VIOLATIONS = [
+  'FULLSCREEN_EXIT',
+  'TAB_SWITCH',
+  'WINDOW_BLUR',
+  'LOOKING_AWAY',
+  'NO_FACE',
+  'MULTIPLE_FACES',
+  'FACE_MISMATCH',
+];
 const INFO_EVENTS = [
   'COPY_ATTEMPT',
   'PASTE_ATTEMPT',
@@ -132,9 +140,6 @@ const INFO_EVENTS = [
   'FULLSCREEN_DENIED',
   'CAMERA_VERIFIED',
   'CAMERA_DENIED',
-  'NO_FACE',
-  'MULTIPLE_FACES',
-  'FACE_MISMATCH',
 ];
 const violation = z.object({
   examId: id,

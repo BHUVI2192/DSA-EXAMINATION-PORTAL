@@ -311,7 +311,9 @@ export default function ExamRoom() {
 
   const handleFaceEvent = useCallback(
     (type, details, snapshot) => {
-      if (type === 'LOOKING_AWAY') return reportViolation(type, details, snapshot);
+      if (['LOOKING_AWAY', 'NO_FACE', 'MULTIPLE_FACES', 'FACE_MISMATCH'].includes(type)) {
+        return reportViolation(type, details, snapshot);
+      }
       return sendInfo(type, details);
     },
     [reportViolation, sendInfo]
@@ -525,7 +527,7 @@ export default function ExamRoom() {
           <li>The examination opens in <b>full-screen</b>. Exiting full-screen, switching tabs or switching windows is a violation.</li>
           <li>After <b>{exam.maxViolations} violations</b> the examination is terminated automatically ({exam.maxViolations - 1 > 0 ? `warning${exam.maxViolations > 2 ? 's' : ''} first` : 'no warning'}).</li>
           <li>Copy, paste, cut, right-click and developer-tool shortcuts are blocked and logged.</li>
-          <li>Webcam proctoring captures an initial photo and monitors face presence and head movement locally in your browser.</li>
+          <li>Strict webcam proctoring is active. Even briefly looking away, leaving the frame, showing multiple faces, or a face mismatch counts as a violation with a snapshot sent to the invigilator.</li>
           <li>Your code autosaves. If you are disconnected you can resume; the timer keeps running on the server.</li>
           <li>Only the best submission per question counts. Hidden tests are used for marking.</li>
           <li>These browser restrictions are deterrents and cannot guarantee a secure environment. Do not attempt to bypass them.</li>
@@ -725,7 +727,19 @@ export default function ExamRoom() {
             <div>
               <p>
                 Violation <b>{warn.count} of {warn.max}</b> recorded
-                ({warn.type === 'FULLSCREEN_EXIT' ? 'left full-screen' : warn.type === 'TAB_SWITCH' ? 'switched tab' : warn.type === 'LOOKING_AWAY' ? 'looked away from the screen' : 'window lost focus'}).
+                ({warn.type === 'FULLSCREEN_EXIT'
+                  ? 'left full-screen'
+                  : warn.type === 'TAB_SWITCH'
+                    ? 'switched tab'
+                    : warn.type === 'LOOKING_AWAY'
+                      ? 'looked away from the screen'
+                      : warn.type === 'NO_FACE'
+                        ? 'face not visible in camera'
+                        : warn.type === 'MULTIPLE_FACES'
+                          ? 'multiple faces detected in camera'
+                          : warn.type === 'FACE_MISMATCH'
+                            ? 'face did not match baseline photo'
+                            : 'window lost focus'}).
               </p>
               <p className="mt-2 text-red-700">
                 {warn.level === 'final' ? 'One more violation will terminate your examination immediately.' : `Your examination will be terminated after ${warn.max} violations.`}

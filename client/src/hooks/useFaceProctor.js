@@ -3,7 +3,7 @@ import { FaceLandmarker, FilesetResolver } from '@mediapipe/tasks-vision';
 
 const WASM_URL = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm';
 const MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
-const CHECK_MS = 1200;
+const CHECK_MS = 600;
 
 function dist2d(a, b) {
   return Math.hypot(a.x - b.x, a.y - b.y);
@@ -53,8 +53,8 @@ function estimateGaze(lm) {
   const eyeY = (leftEye.y + rightEye.y) / 2;
   const vRatio = faceH > 0.02 ? (nose.y - eyeY) / faceH : 0.4;
 
-  const lookingSideways = hRatio < 0.28 || hRatio > 0.72;
-  const lookingUpDown = vRatio < 0.18 || vRatio > 0.58;
+  const lookingSideways = hRatio < 0.37 || hRatio > 0.63;
+  const lookingUpDown = vRatio < 0.24 || vRatio > 0.50;
   return { lookingAway: lookingSideways || lookingUpDown, hRatio, vRatio };
 }
 
@@ -152,7 +152,7 @@ export default function useFaceProctor({ enabled, trackingActive, onEvent }) {
 
     const emit = (type, details, snapshot) => {
       const now = Date.now();
-      const cooldown = type === 'MULTIPLE_FACES' ? 15000 : type === 'FACE_MISMATCH' ? 30000 : 20000;
+      const cooldown = type === 'CAMERA_VERIFIED' ? 60000 : 5000;
       if (lastSent[type] && now - lastSent[type] < cooldown) return;
       lastSent[type] = now;
       cbRef.current && cbRef.current(type, details, snapshot);
@@ -219,17 +219,15 @@ export default function useFaceProctor({ enabled, trackingActive, onEvent }) {
           streaks.NO_FACE += 1;
           streaks.LOOKING_AWAY = 0;
           streaks.FACE_MISMATCH = 0;
-          if (streaks.NO_FACE >= 2) {
-            setAlert('NO_FACE');
-            emit('NO_FACE', 'No face detected in camera frame');
-          }
+          setAlert('NO_FACE');
+          emit('NO_FACE', 'No face detected in camera frame', captureSnapshot());
           return;
         }
         streaks.NO_FACE = 0;
 
         if (faces.length > 1) {
           setAlert('MULTIPLE_FACES');
-          emit('MULTIPLE_FACES', `${faces.length} faces detected in camera frame`);
+          emit('MULTIPLE_FACES', `${faces.length} faces detected in camera frame`, captureSnapshot());
           return;
         }
 
@@ -246,23 +244,20 @@ export default function useFaceProctor({ enabled, trackingActive, onEvent }) {
 
         if (lookingAway) {
           streaks.LOOKING_AWAY += 1;
-          if (streaks.LOOKING_AWAY >= 2) {
-            setAlert('LOOKING_AWAY');
-            emit('LOOKING_AWAY', `Head turned away (h=${hRatio.toFixed(2)}, v=${vRatio.toFixed(2)})`, captureSnapshot());
-            return;
-          }
-        } else {
-          streaks.LOOKING_AWAY = 0;
+          setAlert('LOOKING_AWAY');
+          emit('LOOKING_AWAY', `Head turned away (h=${hRatio.toFixed(2)}, v=${vRatio.toFixed(2)})`, captureSnapshot());
+          return;
         }
+        streaks.LOOKING_AWAY = 0;
 
         if (baselineSig && !lookingAway) {
           const curSig = faceSignature(lm);
           const diff = sigDistance(baselineSig, curSig);
-          if (diff > 0.24) {
+          if (diff > 0.15) {
             streaks.FACE_MISMATCH += 1;
-            if (streaks.FACE_MISMATCH >= 3) {
+            if (streaks.FACE_MISMATCH >= 2) {
               setAlert('FACE_MISMATCH');
-              emit('FACE_MISMATCH', `Face proportions differ from initial photo (score=${diff.toFixed(2)})`);
+              emit('FACE_MISMATCH', `Face proportions differ from initial photo (score=${diff.toFixed(2)})`, captureSnapshot());
               return;
             }
           } else {
