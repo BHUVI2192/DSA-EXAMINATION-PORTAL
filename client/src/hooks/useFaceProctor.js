@@ -4,6 +4,8 @@ import { FaceLandmarker, FilesetResolver } from '@mediapipe/tasks-vision';
 const WASM_URL = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm';
 const MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
 const CHECK_MS = 600;
+const MIN_BRIGHTNESS = 75; // 0-255 perceived luminance required to start exam
+const LOOK_DOWN_NO_TYPE_MS = 15000; // allow looking down while typing; violate after 15s idle
 
 function dist2d(a, b) {
   return Math.hypot(a.x - b.x, a.y - b.y);
@@ -38,42 +40,108 @@ function sigDistance(a, b) {
   return Math.sqrt(sum / a.length);
 }
 
-/** Reliable yaw/pitch estimation directly from 2D/3D face landmarks (works even without transformation matrices). */
+function clamp01(x) {
+  return Math.max(0, Math.min(1, x));
+}
+
+/**
+ * Eye-ball (iris) + head-pose gaze estimation from MediaPipe 478 landmarks.
+ * Iris landmarks: 468 (left eye center), 473 (right eye center).
+ * Separates sideways/up look-away from looking down (so typing glances are handled properly).
+ */
 function estimateGaze(lm) {
   const nose = lm[1];
   const leftCheek = lm[234];
   const rightCheek = lm[454];
-  const leftEye = lm[33];
-  const rightEye = lm[263];
+  const leftEyeOuter = lm[33];
+  const leftEyeInner = lm[133];
+  const leftEyeTop = lm[159];
+  const leftEyeBot = lm[145];
+  const rightEyeInner = lm[362];
+  const rightEyeOuter = lm[263];
+  const rightEyeTop = lm[386];
+  const rightEyeBot = lm[374];
   const chin = lm[152];
 
+  // Head-pose ratios
   const faceW = Math.abs(rightCheek.x - leftCheek.x);
-  const faceH = Math.abs(chin.y - (leftEye.y + rightEye.y) / 2);
+  const eyeY = (leftEyeOuter.y + rightEyeOuter.y) / 2;
+  const faceH = Math.abs(chin.y - eyeY);
   const hRatio = faceW > 0.02 ? (nose.x - Math.min(leftCheek.x, rightCheek.x)) / faceW : 0.5;
-  const eyeY = (leftEye.y + rightEye.y) / 2;
   const vRatio = faceH > 0.02 ? (nose.y - eyeY) / faceH : 0.4;
 
-  const lookingSideways = hRatio < 0.37 || hRatio > 0.63;
-  const lookingUpDown = vRatio < 0.24 || vRatio > 0.50;
-  return { lookingAway: lookingSideways || lookingUpDown, hRatio, vRatio };
+  // Iris / eyeball gaze ratios (when 478 landmarks are available)
+  let irisH = null;
+  let irisV = null;
+  if (lm.length >= 474 && lm[468] && lm[473]) {
+    const lW = Math.abs(leftEyeInner.x - leftEyeOuter.x);
+    const rW = Math.abs(rightEyeOuter.x - rightEyeInner.x);
+    const lH = Math.abs(leftEyeBot.y - leftEyeTop.y);
+    const rH = Math.abs(rightEyeBot.y - rightEyeTop.y);
+    if (lW > 0.005 && rW > 0.005) {
+      const lMinX = Math.min(leftEyeOuter.x, leftEyeInner.x);
+      const rMinX = Math.min(rightEyeInner.x, rightEyeOuter.x);
+      const lIrisH = (lm[468].x - lMinX) / lW;
+      const rIrisH = (lm[473].x - rMinX) / rW;
+      irisH = clamp01((lIrisH + rIrisH) / 2);
+    }
+    if (lH > 0.003 && rH > 0.003) {
+      const lMinY = Math.min(leftEyeTop.y, leftEyeBot.y);
+      const rMinY = Math.min(rightEyeTop.y, rightEyeBot.y);
+      const lIrisV = (lm[468].y - lMinY) / lH;
+      const rIrisV = (lm[473].y - rMinY) / rH;
+      irisV = clamp01((lIrisV + rIrisV) / 2);
+    }
+  }
+
+  const headSideways = hRatio < 0.35 || hRatio > 0.65;
+  const eyesSideways = irisH != null && (irisH < 0.30 || irisH > 0.70);
+  const lookingSideways = headSideways || eyesSideways;
+
+  const headUp = vRatio < 0.22;
+  const eyesUp = irisV != null && irisV < 0.22;
+  const lookingUp = headUp || eyesUp;
+
+  const headDown = vRatio > 0.50;
+  const eyesDown = irisV != null && irisV > 0.68;
+  const lookingDown = !lookingSideways && !lookingUp && (headDown || eyesDown);
+
+  return {
+    lookingSideways,
+    lookingUp,
+    lookingDown,
+    hRatio,
+    vRatio,
+    irisH,
+    irisV,
+  };
 }
 
 /**
  * Manages camera + microphone permission (acquired during intro before fullscreen),
- * keeps the live video element attached across intro -> running, and runs MediaPipe
- * FaceLandmarker during the active exam. Audio is visual-only (shows mic is active).
+ * initial brightness verification photo, keeps live video attached across intro -> running,
+ * and runs MediaPipe FaceLandmarker with iris/eyeball gaze tracking during the active exam.
  */
-export default function useFaceProctor({ enabled, trackingActive, onEvent }) {
+export default function useFaceProctor({ enabled, trackingActive, lastTypedAtRef, onEvent }) {
   const streamRef = useRef(null);
   const videoElRef = useRef(null);
   const cbRef = useRef(onEvent);
   cbRef.current = onEvent;
+  const typedRef = useRef(lastTypedAtRef);
+  typedRef.current = lastTypedAtRef;
 
   const [mediaStatus, setMediaStatus] = useState('idle'); // idle | requesting | ready | denied
   const [mediaError, setMediaError] = useState('');
   const [micActive, setMicActive] = useState(false);
   const [modelStatus, setModelStatus] = useState('idle'); // idle | loading | active | error
   const [alert, setAlert] = useState(null);
+  const [typingGlance, setTypingGlance] = useState(false);
+
+  // Pre-exam brightness check state
+  const [brightnessOk, setBrightnessOk] = useState(false);
+  const [brightnessScore, setBrightnessScore] = useState(null);
+  const [brightnessPhoto, setBrightnessPhoto] = useState(null);
+  const [brightnessMsg, setBrightnessMsg] = useState('');
 
   const attachVideo = useCallback((el) => {
     videoElRef.current = el;
@@ -115,6 +183,38 @@ export default function useFaceProctor({ enabled, trackingActive, onEvent }) {
     }
   }, []);
 
+  const checkBrightness = useCallback(() => {
+    const v = videoElRef.current;
+    if (!v || v.readyState < 2 || v.videoWidth === 0) {
+      setBrightnessOk(false);
+      setBrightnessMsg('Camera is still loading. Please wait a moment and try again.');
+      return false;
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = 160;
+    canvas.height = 120;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(v, 0, 0, 160, 120);
+    const { data } = ctx.getImageData(0, 0, 160, 120);
+    let total = 0;
+    const pixels = data.length / 4;
+    for (let i = 0; i < data.length; i += 4) {
+      total += 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+    }
+    const avg = Math.round(total / pixels);
+    const photo = canvas.toDataURL('image/jpeg', 0.65);
+    setBrightnessPhoto(photo);
+    setBrightnessScore(avg);
+    if (avg < MIN_BRIGHTNESS) {
+      setBrightnessOk(false);
+      setBrightnessMsg(`Environment is too dark (${avg}/255). Move to a brighter area (minimum ${MIN_BRIGHTNESS}/255) and capture again.`);
+      return false;
+    }
+    setBrightnessOk(true);
+    setBrightnessMsg(`Lighting looks good (${avg}/255). You are ready to start.`);
+    return true;
+  }, []);
+
   // Automatically request camera + mic when entering intro/running, and clean up when leaving.
   useEffect(() => {
     if (!enabled) {
@@ -140,6 +240,7 @@ export default function useFaceProctor({ enabled, trackingActive, onEvent }) {
     if (!trackingActive || mediaStatus !== 'ready' || !streamRef.current) {
       setModelStatus('idle');
       setAlert(null);
+      setTypingGlance(false);
       return undefined;
     }
 
@@ -147,7 +248,8 @@ export default function useFaceProctor({ enabled, trackingActive, onEvent }) {
     let landmarker = null;
     let timer = null;
     let baselineSig = null;
-    const streaks = { NO_FACE: 0, LOOKING_AWAY: 0, FACE_MISMATCH: 0 };
+    let lookingDownSince = null;
+    const streaks = { FACE_MISMATCH: 0, SIDE_OR_UP: 0 };
     const lastSent = {};
 
     const emit = (type, details, snapshot) => {
@@ -216,25 +318,30 @@ export default function useFaceProctor({ enabled, trackingActive, onEvent }) {
 
         const faces = res.faceLandmarks || [];
         if (faces.length === 0) {
-          streaks.NO_FACE += 1;
-          streaks.LOOKING_AWAY = 0;
+          lookingDownSince = null;
+          streaks.SIDE_OR_UP = 0;
           streaks.FACE_MISMATCH = 0;
+          setTypingGlance(false);
           setAlert('NO_FACE');
           emit('NO_FACE', 'No face detected in camera frame', captureSnapshot());
           return;
         }
-        streaks.NO_FACE = 0;
 
         if (faces.length > 1) {
+          lookingDownSince = null;
+          streaks.SIDE_OR_UP = 0;
+          setTypingGlance(false);
           setAlert('MULTIPLE_FACES');
           emit('MULTIPLE_FACES', `${faces.length} faces detected in camera frame`, captureSnapshot());
           return;
         }
 
         const lm = faces[0];
-        const { lookingAway, hRatio, vRatio } = estimateGaze(lm);
+        const { lookingSideways, lookingUp, lookingDown, hRatio, vRatio, irisH, irisV } = estimateGaze(lm);
+        const now = Date.now();
+        const irisTag = irisH != null ? ` irisH=${irisH.toFixed(2)} irisV=${irisV != null ? irisV.toFixed(2) : '-'}` : '';
 
-        if (!baselineSig && !lookingAway) {
+        if (!baselineSig && !lookingSideways && !lookingUp && !lookingDown) {
           const sig = faceSignature(lm);
           if (sig) {
             baselineSig = sig;
@@ -242,15 +349,48 @@ export default function useFaceProctor({ enabled, trackingActive, onEvent }) {
           }
         }
 
-        if (lookingAway) {
-          streaks.LOOKING_AWAY += 1;
-          setAlert('LOOKING_AWAY');
-          emit('LOOKING_AWAY', `Head turned away (h=${hRatio.toFixed(2)}, v=${vRatio.toFixed(2)})`, captureSnapshot());
+        // Sideways or upward eye/head gaze -> immediate violation + snapshot
+        if (lookingSideways || lookingUp) {
+          lookingDownSince = null;
+          setTypingGlance(false);
+          streaks.SIDE_OR_UP += 1;
+          if (streaks.SIDE_OR_UP >= 2) {
+            setAlert('LOOKING_AWAY');
+            const dir = lookingSideways ? 'sideways' : 'up';
+            emit('LOOKING_AWAY', `Eyes/head looking ${dir} (h=${hRatio.toFixed(2)} v=${vRatio.toFixed(2)}${irisTag})`, captureSnapshot());
+            return;
+          }
           return;
         }
-        streaks.LOOKING_AWAY = 0;
+        streaks.SIDE_OR_UP = 0;
 
-        if (baselineSig && !lookingAway) {
+        // Looking down is allowed while actively typing; violate only after 15s of looking down WITHOUT typing.
+        if (lookingDown) {
+          if (!lookingDownSince) lookingDownSince = now;
+          const lastTyped = typedRef.current && typedRef.current.current ? typedRef.current.current : 0;
+          const downForMs = now - lookingDownSince;
+          const idleForMs = now - lastTyped;
+          if (downForMs >= LOOK_DOWN_NO_TYPE_MS && idleForMs >= LOOK_DOWN_NO_TYPE_MS) {
+            setTypingGlance(false);
+            setAlert('LOOKING_AWAY');
+            emit(
+              'LOOKING_AWAY',
+              `Looking down without typing for ${Math.round(downForMs / 1000)}s (v=${vRatio.toFixed(2)}${irisTag})`,
+              captureSnapshot()
+            );
+            lookingDownSince = now; // reset timer after violation so next check waits 15s
+            return;
+          }
+          setTypingGlance(true);
+          setAlert(null);
+          return;
+        }
+
+        lookingDownSince = null;
+        setTypingGlance(false);
+
+        // Baseline identity check when looking straight ahead
+        if (baselineSig) {
           const curSig = faceSignature(lm);
           const diff = sigDistance(baselineSig, curSig);
           if (diff > 0.15) {
@@ -265,9 +405,7 @@ export default function useFaceProctor({ enabled, trackingActive, onEvent }) {
           }
         }
 
-        if (streaks.NO_FACE === 0 && streaks.LOOKING_AWAY === 0 && streaks.FACE_MISMATCH === 0) {
-          setAlert(null);
-        }
+        setAlert(null);
       };
 
       timer = setInterval(tick, CHECK_MS);
@@ -282,5 +420,19 @@ export default function useFaceProctor({ enabled, trackingActive, onEvent }) {
     };
   }, [trackingActive, mediaStatus]);
 
-  return { attachVideo, requestMedia, mediaStatus, mediaError, micActive, modelStatus, alert };
+  return {
+    attachVideo,
+    requestMedia,
+    checkBrightness,
+    brightnessOk,
+    brightnessScore,
+    brightnessPhoto,
+    brightnessMsg,
+    mediaStatus,
+    mediaError,
+    micActive,
+    modelStatus,
+    alert,
+    typingGlance,
+  };
 }

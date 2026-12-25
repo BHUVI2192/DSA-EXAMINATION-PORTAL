@@ -110,6 +110,7 @@ export default function ExamRoom() {
   const cur = useRef({ qid: null, lang: 'python', code: '' });
   cur.current = { qid, lang, code };
   const violating = useRef(false);
+  const lastTypedAtRef = useRef(Date.now());
 
   const remaining = useCountdown(session && session.endsAt, session ? session.offset : 0);
 
@@ -323,6 +324,7 @@ export default function ExamRoom() {
   const face = useFaceProctor({
     enabled: phase === 'intro' || phase === 'running',
     trackingActive: phase === 'running',
+    lastTypedAtRef,
     onEvent: handleFaceEvent,
   });
 
@@ -395,6 +397,7 @@ export default function ExamRoom() {
   // ---------------------------------------------------------------- editor actions
   const onCode = (v) => {
     setCode(v);
+    lastTypedAtRef.current = Date.now();
     dirty.current.add(`${cur.current.qid}|${cur.current.lang}`);
     setSaveState('dirty');
   };
@@ -532,9 +535,14 @@ export default function ExamRoom() {
           <li>Only the best submission per question counts. Hidden tests are used for marking.</li>
           <li>These browser restrictions are deterrents and cannot guarantee a secure environment. Do not attempt to bypass them.</li>
         </ul>
-        <div className="mt-4 flex items-center gap-4 rounded-lg border border-slate-200 bg-slate-50 p-3 text-left">
-          <video ref={face.attachVideo} autoPlay muted playsInline className="h-20 w-28 shrink-0 -scale-x-100 rounded border border-slate-200 bg-slate-200 object-cover" />
-          <div className="min-w-0 flex-1 space-y-1">
+        <div className="mt-4 flex flex-col gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-left sm:flex-row sm:items-center">
+          <div className="flex shrink-0 items-center gap-2">
+            <video ref={face.attachVideo} autoPlay muted playsInline className="h-20 w-28 -scale-x-100 rounded border border-slate-200 bg-slate-200 object-cover" />
+            {face.brightnessPhoto && (
+              <img src={face.brightnessPhoto} alt="Captured check" className={`h-20 w-28 -scale-x-100 rounded border object-cover ${face.brightnessOk ? 'border-emerald-400' : 'border-red-400'}`} />
+            )}
+          </div>
+          <div className="min-w-0 flex-1 space-y-1.5">
             <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-slate-900">
               <span className="inline-flex items-center gap-1">
                 {face.mediaStatus === 'ready' ? <Camera className="h-4 w-4 text-emerald-600" /> : <CameraOff className="h-4 w-4 text-amber-600" />}
@@ -545,17 +553,29 @@ export default function ExamRoom() {
                   <Mic className="h-3 w-3" /> Mic active
                 </span>
               )}
+              {face.brightnessScore != null && (
+                <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs ring-1 ${face.brightnessOk ? 'bg-emerald-50 text-emerald-700 ring-emerald-200' : 'bg-red-50 text-red-700 ring-red-200'}`}>
+                  Brightness {face.brightnessScore}/255
+                </span>
+              )}
             </div>
-            <p className="text-xs text-slate-500">
+            <p className={`text-xs ${face.mediaStatus === 'denied' || (face.brightnessScore != null && !face.brightnessOk) ? 'text-red-700' : face.brightnessOk ? 'text-emerald-700' : 'text-slate-500'}`}>
               {face.mediaStatus === 'denied'
                 ? face.mediaError
-                : 'Your camera stays visible during the exam to verify face presence.'}
+                : face.brightnessMsg || 'Sit in a brightly lit area, then capture a photo to verify lighting before starting.'}
             </p>
-            {face.mediaStatus !== 'ready' && (
-              <button type="button" className="btn-secondary btn-sm" onClick={face.requestMedia}>
-                Allow Camera &amp; Mic
-              </button>
-            )}
+            <div className="flex flex-wrap gap-2">
+              {face.mediaStatus !== 'ready' && (
+                <button type="button" className="btn-secondary btn-sm" onClick={face.requestMedia}>
+                  Allow Camera &amp; Mic
+                </button>
+              )}
+              {face.mediaStatus === 'ready' && (
+                <button type="button" className={face.brightnessOk ? 'btn-secondary btn-sm' : 'btn-primary btn-sm'} onClick={face.checkBrightness}>
+                  <Camera className="h-3.5 w-3.5" /> {face.brightnessPhoto ? 'Recapture Photo' : 'Capture Photo & Check Brightness'}
+                </button>
+              )}
+            </div>
           </div>
         </div>
         <label className="mt-4 flex items-start gap-2 text-left text-sm text-slate-800">
@@ -565,7 +585,7 @@ export default function ExamRoom() {
         {startError && <div className="mt-3 rounded border border-red-200 bg-red-50 p-2 text-sm text-red-800">{startError}</div>}
         <div className="mt-5 flex justify-center gap-2">
           <button className="btn-secondary" onClick={() => nav('/student')}>Cancel</button>
-          <button className="btn-primary" disabled={!ack || starting || face.mediaStatus !== 'ready'} onClick={start}>
+          <button className="btn-primary" disabled={!ack || starting || face.mediaStatus !== 'ready' || !face.brightnessOk} onClick={start}>
             {starting ? <Spinner className="h-4 w-4" /> : <Maximize className="h-4 w-4" />} {exam.canResume ? 'Resume in full-screen' : 'Start in full-screen'}
           </button>
         </div>
@@ -777,11 +797,13 @@ export default function ExamRoom() {
             <span>
               {face.alert
                 ? face.alert.replace('_', ' ')
-                : face.modelStatus === 'loading'
-                  ? 'Loading AI...'
-                  : face.modelStatus === 'error'
-                    ? 'AI unavailable'
-                    : 'Cam Active'}
+                : face.typingGlance
+                  ? 'Typing (looking down)'
+                  : face.modelStatus === 'loading'
+                    ? 'Loading AI...'
+                    : face.modelStatus === 'error'
+                      ? 'AI unavailable'
+                      : 'Cam Active'}
             </span>
             {face.micActive && <Mic className="h-3.5 w-3.5 text-emerald-600" />}
           </div>
