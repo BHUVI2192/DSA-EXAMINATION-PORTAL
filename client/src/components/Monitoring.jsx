@@ -30,9 +30,9 @@ export default function Monitoring({ examId, refreshMs = 5000 }) {
         for (const v of countedOrSnap) {
           if (!seenAlertIds.current.has(v.id)) {
             seenAlertIds.current.add(v.id);
-            if (['LOOKING_AWAY', 'NO_FACE', 'MULTIPLE_FACES', 'FACE_MISMATCH'].includes(v.type)) {
+            if (v.counted) {
               const label = v.type.replace(/_/g, ' ').toLowerCase();
-              toast(`${v.name} (${v.usn}): ${label} — snapshot captured`, 'error');
+              toast(`${v.name} (${v.usn}): ${label}`, 'error');
             }
           }
         }

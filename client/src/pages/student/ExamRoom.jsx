@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
-  AlertTriangle, ArrowLeft, Camera, CameraOff, CheckCircle2, ChevronDown, ChevronUp, Clock, Lock, Maximize, Mic, MonitorX, Play, RotateCcw, Send, ShieldAlert, SkipForward, XCircle,
+  AlertTriangle, ArrowLeft, CheckCircle2, ChevronDown, ChevronUp, Clock, Lock, Maximize, MonitorX, Play, RotateCcw, Send, ShieldAlert, SkipForward, XCircle,
 } from 'lucide-react';
 import api, { errCode, errMsg, saveDraftKeepalive } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import CodeEditor from '../../editor/CodeEditor';
 import useExamSecurity from '../../hooks/useExamSecurity';
-import useFaceProctor from '../../hooks/useFaceProctor';
 import useCountdown from '../../hooks/useCountdown';
 import { Badge, ConfirmDialog, Modal, PageLoader, Spinner, StatusBadge } from '../../components/ui';
 import { LANGUAGES, TOPIC_LABELS, fmtClock } from '../../utils/format';
@@ -110,7 +109,6 @@ export default function ExamRoom() {
   const cur = useRef({ qid: null, lang: 'python', code: '' });
   cur.current = { qid, lang, code };
   const violating = useRef(false);
-  const lastTypedAtRef = useRef(Date.now());
 
   const remaining = useCountdown(session && session.endsAt, session ? session.offset : 0);
 
@@ -310,23 +308,7 @@ export default function ExamRoom() {
     [examId, flushDraft, endExam, handleApiError]
   );
 
-  const handleFaceEvent = useCallback(
-    (type, details, snapshot) => {
-      if (['LOOKING_AWAY', 'NO_FACE', 'MULTIPLE_FACES', 'FACE_MISMATCH'].includes(type)) {
-        return reportViolation(type, details, snapshot);
-      }
-      return sendInfo(type, details);
-    },
-    [reportViolation, sendInfo]
-  );
-
   useExamSecurity({ active: phase === 'running', onViolation: reportViolation, onInfo: sendInfo });
-  const face = useFaceProctor({
-    enabled: phase === 'intro' || phase === 'running',
-    trackingActive: phase === 'running',
-    lastTypedAtRef,
-    onEvent: handleFaceEvent,
-  });
 
   const reenterFullscreen = async () => {
     try {
@@ -397,7 +379,6 @@ export default function ExamRoom() {
   // ---------------------------------------------------------------- editor actions
   const onCode = (v) => {
     setCode(v);
-    lastTypedAtRef.current = Date.now();
     dirty.current.add(`${cur.current.qid}|${cur.current.lang}`);
     setSaveState('dirty');
   };
@@ -530,62 +511,18 @@ export default function ExamRoom() {
           <li>The examination opens in <b>full-screen</b>. Exiting full-screen, switching tabs or switching windows is a violation.</li>
           <li>After <b>{exam.maxViolations} violations</b> the examination is terminated automatically ({exam.maxViolations - 1 > 0 ? `warning${exam.maxViolations > 2 ? 's' : ''} first` : 'no warning'}).</li>
           <li>Copy, paste, cut, right-click and developer-tool shortcuts are blocked and logged.</li>
-          <li>Strict webcam proctoring is active. Even briefly looking away, leaving the frame, showing multiple faces, or a face mismatch counts as a violation with a snapshot sent to the invigilator.</li>
           <li>Your code autosaves. If you are disconnected you can resume; the timer keeps running on the server.</li>
           <li>Only the best submission per question counts. Hidden tests are used for marking.</li>
           <li>These browser restrictions are deterrents and cannot guarantee a secure environment. Do not attempt to bypass them.</li>
         </ul>
-        <div className="mt-4 flex flex-col gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-left sm:flex-row sm:items-center">
-          <div className="flex shrink-0 items-center gap-2">
-            <video ref={face.attachVideo} autoPlay muted playsInline className="h-20 w-28 -scale-x-100 rounded border border-slate-200 bg-slate-200 object-cover" />
-            {face.brightnessPhoto && (
-              <img src={face.brightnessPhoto} alt="Captured check" className={`h-20 w-28 -scale-x-100 rounded border object-cover ${face.brightnessOk ? 'border-emerald-400' : 'border-red-400'}`} />
-            )}
-          </div>
-          <div className="min-w-0 flex-1 space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-slate-900">
-              <span className="inline-flex items-center gap-1">
-                {face.mediaStatus === 'ready' ? <Camera className="h-4 w-4 text-emerald-600" /> : <CameraOff className="h-4 w-4 text-amber-600" />}
-                {face.mediaStatus === 'ready' ? 'Camera ready' : face.mediaStatus === 'requesting' ? 'Requesting camera & mic...' : 'Camera & mic required'}
-              </span>
-              {face.micActive && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs text-emerald-700 ring-1 ring-emerald-200">
-                  <Mic className="h-3 w-3" /> Mic active
-                </span>
-              )}
-              {face.brightnessScore != null && (
-                <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs ring-1 ${face.brightnessOk ? 'bg-emerald-50 text-emerald-700 ring-emerald-200' : 'bg-red-50 text-red-700 ring-red-200'}`}>
-                  Brightness {face.brightnessScore}/255
-                </span>
-              )}
-            </div>
-            <p className={`text-xs ${face.mediaStatus === 'denied' || (face.brightnessScore != null && !face.brightnessOk) ? 'text-red-700' : face.brightnessOk ? 'text-emerald-700' : 'text-slate-500'}`}>
-              {face.mediaStatus === 'denied'
-                ? face.mediaError
-                : face.brightnessMsg || 'Sit in a brightly lit area, then capture a photo to verify lighting before starting.'}
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {face.mediaStatus !== 'ready' && (
-                <button type="button" className="btn-secondary btn-sm" onClick={face.requestMedia}>
-                  Allow Camera &amp; Mic
-                </button>
-              )}
-              {face.mediaStatus === 'ready' && (
-                <button type="button" className={face.brightnessOk ? 'btn-secondary btn-sm' : 'btn-primary btn-sm'} onClick={face.checkBrightness}>
-                  <Camera className="h-3.5 w-3.5" /> {face.brightnessPhoto ? 'Recapture Photo' : 'Capture Photo & Check Brightness'}
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-        <label className="mt-4 flex items-start gap-2 text-left text-sm text-slate-800">
+        <label className="mt-5 flex items-start gap-2 text-left text-sm text-slate-800">
           <input type="checkbox" className="mt-1" checked={ack} onChange={(e) => setAck(e.target.checked)} />
           I have read the instructions and agree to follow the examination rules.
         </label>
         {startError && <div className="mt-3 rounded border border-red-200 bg-red-50 p-2 text-sm text-red-800">{startError}</div>}
         <div className="mt-5 flex justify-center gap-2">
           <button className="btn-secondary" onClick={() => nav('/student')}>Cancel</button>
-          <button className="btn-primary" disabled={!ack || starting || face.mediaStatus !== 'ready' || !face.brightnessOk} onClick={start}>
+          <button className="btn-primary" disabled={!ack || starting} onClick={start}>
             {starting ? <Spinner className="h-4 w-4" /> : <Maximize className="h-4 w-4" />} {exam.canResume ? 'Resume in full-screen' : 'Start in full-screen'}
           </button>
         </div>
@@ -610,17 +547,6 @@ export default function ExamRoom() {
               {q.locked ? <Lock className="mx-auto h-3 w-3" /> : q.position}
             </button>
           ))}
-        </div>
-        <div className="hidden items-center gap-1.5 sm:flex" title="Webcam & mic proctoring">
-          <span className={`inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium ${face.alert ? 'bg-amber-100 text-amber-800' : face.mediaStatus === 'denied' ? 'bg-red-100 text-red-700' : 'bg-slate-100 text-slate-700'}`}>
-            {face.mediaStatus === 'denied' ? <CameraOff className="h-3.5 w-3.5" /> : <Camera className="h-3.5 w-3.5" />}
-            {face.alert === 'NO_FACE' ? 'No face' : face.alert === 'MULTIPLE_FACES' ? '2+ faces' : face.alert === 'LOOKING_AWAY' ? 'Look away' : face.alert === 'FACE_MISMATCH' ? 'Face check' : face.mediaStatus === 'ready' ? 'Cam OK' : 'Cam off'}
-          </span>
-          {face.micActive && (
-            <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-1 text-xs text-emerald-700" title="Microphone active">
-              <Mic className="h-3.5 w-3.5" />
-            </span>
-          )}
         </div>
         <div className="hidden text-right text-xs text-slate-500 md:block">
           Score <span className="font-semibold text-slate-800">{Math.round(totalBest * 100) / 100}</span> / {exam.totalMarks}
@@ -747,19 +673,7 @@ export default function ExamRoom() {
             <div>
               <p>
                 Violation <b>{warn.count} of {warn.max}</b> recorded
-                ({warn.type === 'FULLSCREEN_EXIT'
-                  ? 'left full-screen'
-                  : warn.type === 'TAB_SWITCH'
-                    ? 'switched tab'
-                    : warn.type === 'LOOKING_AWAY'
-                      ? 'looked away from the screen'
-                      : warn.type === 'NO_FACE'
-                        ? 'face not visible in camera'
-                        : warn.type === 'MULTIPLE_FACES'
-                          ? 'multiple faces detected in camera'
-                          : warn.type === 'FACE_MISMATCH'
-                            ? 'face did not match baseline photo'
-                            : 'window lost focus'}).
+                ({warn.type === 'FULLSCREEN_EXIT' ? 'left full-screen' : warn.type === 'TAB_SWITCH' ? 'switched tab' : 'window lost focus'}).
               </p>
               <p className="mt-2 text-red-700">
                 {warn.level === 'final' ? 'One more violation will terminate your examination immediately.' : `Your examination will be terminated after ${warn.max} violations.`}
@@ -788,27 +702,6 @@ export default function ExamRoom() {
         onConfirm={doReset}
         onCancel={() => setConfirm(null)}
       />
-
-      {/* Always-visible live camera & mic indicator */}
-      <div className="pointer-events-none fixed bottom-3 right-3 z-30 flex flex-col items-end gap-1">
-        <div className={`overflow-hidden rounded-lg border bg-white shadow-lg ${face.alert ? 'border-amber-400 ring-2 ring-amber-300' : 'border-slate-300'}`}>
-          <video ref={face.attachVideo} autoPlay muted playsInline className="h-52 w-72 -scale-x-100 bg-slate-900 object-cover" />
-          <div className={`flex items-center justify-between px-2.5 py-1 text-xs font-medium ${face.alert ? 'bg-amber-100 text-amber-800' : face.modelStatus === 'error' ? 'bg-red-50 text-red-700' : 'bg-slate-50 text-slate-700'}`}>
-            <span>
-              {face.alert
-                ? face.alert.replace('_', ' ')
-                : face.typingGlance
-                  ? 'Typing (looking down)'
-                  : face.modelStatus === 'loading'
-                    ? 'Loading AI...'
-                    : face.modelStatus === 'error'
-                      ? 'AI unavailable'
-                      : 'Cam Active'}
-            </span>
-            {face.micActive && <Mic className="h-3.5 w-3.5 text-emerald-600" />}
-          </div>
-        </div>
-      </div>
     </div>
   );
 }
