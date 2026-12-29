@@ -214,9 +214,6 @@ exports.reenableSession = asyncHandler(async (req, res) => {
     where: { examId_studentId: { examId: req.params.id, studentId: req.params.studentId } },
   });
   if (!session) throw new ApiError(404, 'NO_SESSION', 'This student has no session to re-enable');
-  if (session.status !== 'TERMINATED') {
-    throw new ApiError(409, 'NOT_TERMINATED', 'Only terminated sessions can be re-enabled');
-  }
   const now = new Date();
   const nextEndsAt = session.endsAt > now ? session.endsAt : new Date(now.getTime() + exam.durationMinutes * 60000);
   await prisma.examSession.update({
@@ -231,7 +228,7 @@ exports.reenableSession = asyncHandler(async (req, res) => {
       endsAt: nextEndsAt,
     },
   });
-  await audit(req, 'SESSION_REENABLED', 'Exam', req.params.id, { studentId: req.params.studentId });
+  await audit(req, 'SESSION_REENABLED', 'Exam', req.params.id, { studentId: req.params.studentId, previousStatus: session.status });
   res.json({ message: 'Session re-enabled. The student can resume their examination.' });
 });
 

@@ -153,10 +153,10 @@ export default function Monitoring({ examId, refreshMs = 5000 }) {
                       <button className="btn-danger btn-sm" onClick={() => setAct({ type: 'terminate', row: s })}>Terminate</button>
                     </div>
                   )}
-                  {s.status === 'TERMINATED' && (
+                  {['TERMINATED', 'SUBMITTED', 'EXPIRED'].includes(s.status) && (
                     <div className="flex items-center gap-2">
                       <button className="btn-primary btn-sm" onClick={() => setAct({ type: 'reenable', row: s })}>Re-enable session</button>
-                      {s.terminationReason && <span className="text-xs text-slate-500" title={s.terminationReason}>reason</span>}
+                      {s.status === 'TERMINATED' && s.terminationReason && <span className="text-xs text-slate-500" title={s.terminationReason}>reason</span>}
                     </div>
                   )}
                 </td>
