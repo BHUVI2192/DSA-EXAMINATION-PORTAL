@@ -22,6 +22,9 @@ async function loadStudentRow(req) {
   const row = ds.students[0];
   if (!row) throw new ApiError(404, 'NOT_FOUND', 'This student is not part of the examination');
   if (req.user.role === 'student' && !row.session) throw new ApiError(404, 'NO_REPORT', 'No report is available because the examination was not attempted');
+  if (req.user.role === 'student' && !['SUBMITTED', 'EXPIRED'].includes(row.session.status)) {
+    throw new ApiError(403, 'NOT_SUBMITTED', 'Reports are only available to students who completed and submitted the examination.');
+  }
   return { exam: ds.exam, row };
 }
 

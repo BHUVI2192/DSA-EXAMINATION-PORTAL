@@ -1,5 +1,10 @@
+const fs = require('fs');
+const path = require('path');
 const PDFDocument = require('pdfkit');
 const { TOPIC_LABELS } = require('../utils/constants');
+
+const LOGO_PATH = path.join(__dirname, '../assets/pes-logo.png');
+const LANG_LABEL = { c: 'C', cpp: 'C++', java: 'Java', python: 'Python 3' };
 
 const TZ = process.env.REPORT_TZ || 'Asia/Kolkata';
 // Built-in PDF fonts are WinAnsi: replace anything outside Latin-1 so text never breaks layout.
@@ -246,13 +251,256 @@ function renderStudentSections(r, row, exam, { compact = false } = {}) {
   }
 }
 
+function drawPesCoverPage(doc, exam, row) {
+  const pw = doc.page.width;
+  const ph = doc.page.height;
+  const s = row.student;
+  const ses = row.session;
+  const t = row.totals;
+  const subDate = ses && (ses.finishedAt || ses.startedAt) ? fmtDate(ses.finishedAt || ses.startedAt) : fmtDate(new Date());
+
+  // Double outer border
+  doc.rect(24, 24, pw - 48, ph - 48).lineWidth(2).strokeColor('#111827').stroke();
+  doc.rect(28, 28, pw - 56, ph - 56).lineWidth(0.75).strokeColor('#111827').stroke();
+
+  // Institutional header box
+  const hdrX = 42;
+  const hdrY = 48;
+  const hdrW = pw - 84;
+  const hdrTopH = 62;
+  const hdrBotH = 22;
+  doc.rect(hdrX, hdrY, hdrW, hdrTopH + hdrBotH).lineWidth(1.1).strokeColor('#1e3a8a').stroke();
+  doc.moveTo(hdrX + 68, hdrY).lineTo(hdrX + 68, hdrY + hdrTopH).strokeColor('#1e3a8a').lineWidth(1).stroke();
+  doc.moveTo(hdrX, hdrY + hdrTopH).lineTo(hdrX + hdrW, hdrY + hdrTopH).strokeColor('#1e3a8a').lineWidth(1).stroke();
+
+  if (fs.existsSync(LOGO_PATH)) {
+    doc.image(LOGO_PATH, hdrX + 10, hdrY + 7, { fit: [48, 48], align: 'center', valign: 'center' });
+  }
+
+  doc.font('Times-Bold').fontSize(10.5).fillColor('#111827')
+    .text(clean('Prerana Educational and Social Trust®'), hdrX + 68, hdrY + 9, { width: hdrW - 68, align: 'center' });
+  doc.font('Times-Bold').fontSize(14).fillColor('#111827')
+    .text('PES Institute of Technology and Management', hdrX + 68, hdrY + 24, { width: hdrW - 68, align: 'center' });
+  doc.font('Times-Bold').fontSize(9.5).fillColor('#111827')
+    .text('NH-206, Sagar Road, Shivamogga-577204', hdrX + 68, hdrY + 43, { width: hdrW - 68, align: 'center' });
+  doc.font('Times-Bold').fontSize(12).fillColor('#111827')
+    .text('Department of Computer Engineering', hdrX, hdrY + hdrTopH + 5, { width: hdrW, align: 'center' });
+
+  // Subtle faded center watermark
+  if (fs.existsSync(LOGO_PATH)) {
+    doc.save();
+    doc.opacity(0.08);
+    doc.image(LOGO_PATH, (pw - 280) / 2, 320, { width: 280, height: 280 });
+    doc.restore();
+  }
+
+  // Framed title box
+  const titleY = 175;
+  const titleX = 58;
+  const titleW = pw - 116;
+  const titleH = 122;
+  doc.roundedRect(titleX, titleY, titleW, titleH, 10).lineWidth(1.5).strokeColor('#111827').stroke();
+  doc.roundedRect(titleX + 4, titleY + 4, titleW - 8, titleH - 8, 8).lineWidth(0.5).strokeColor('#64748b').stroke();
+
+  doc.font('Times-Roman').fontSize(22).fillColor('#111827')
+    .text('Program Report', titleX, titleY + 24, { width: titleW, align: 'center' });
+  doc.font('Times-Roman').fontSize(19).fillColor('#111827')
+    .text('Data Structures & Algorithms', titleX, titleY + 58, { width: titleW, align: 'center' });
+  doc.font('Times-Italic').fontSize(12).fillColor('#475569')
+    .text(clean(exam.title || 'Learning Activity 1 — Competitive Programming Assignments'), titleX + 10, titleY + 88, { width: titleW - 20, align: 'center' });
+
+  // Metadata lines
+  doc.font('Times-Roman').fontSize(13).fillColor('#111827');
+  doc.text(`Date of Submission:   ${subDate}`, 70, 360);
+  doc.text(`Marks Obtained:   ${t.marks} / ${t.maxMarks}`, 70, 405);
+  doc.text('Submitted By:', 70, 452);
+
+  // Centered Submitted By table
+  const col1W = 145;
+  const col2W = 265;
+  const tblW = col1W + col2W;
+  const tblX = (pw - tblW) / 2;
+  let ry = 486;
+  const tblRows = [
+    ['Activity Number', 'Learning Activity 01'],
+    ['Name:', clean(s.name)],
+    ['USN:', clean(s.usn)],
+    ['Semester:', '3rd Semester'],
+  ];
+  for (const [k, v] of tblRows) {
+    const rh = 34;
+    doc.rect(tblX, ry, col1W, rh).lineWidth(0.8).strokeColor('#1e293b').stroke();
+    doc.rect(tblX + col1W, ry, col2W, rh).lineWidth(0.8).strokeColor('#1e293b').stroke();
+    doc.font('Times-Roman').fontSize(12.5).fillColor('#111827').text(k, tblX + 8, ry + 10, { width: col1W - 16, align: 'center' });
+    doc.font(k === 'USN:' ? 'Courier-Bold' : 'Times-Bold').fontSize(12).fillColor('#111827').text(v, tblX + col1W + 8, ry + 10, { width: col2W - 16, align: 'center' });
+    ry += rh;
+  }
+
+  // Footer signatures
+  doc.font('Times-Roman').fontSize(12).fillColor('#111827')
+    .text('Submitted To,', 300, 682, { width: 225, align: 'left' });
+  doc.font('Times-Roman').fontSize(12).fillColor('#111827')
+    .text('Dr. Arjun U,', 300, 700, { width: 225, align: 'right' })
+    .text('Professor and HOD', 300, 716, { width: 225, align: 'right' })
+    .text('Department of CE, PESITM,', 300, 732, { width: 225, align: 'right' })
+    .text('Shivamogga.', 300, 748, { width: 225, align: 'right' });
+
+  doc.font('Times-Bold').fontSize(12.5).fillColor('#111827')
+    .text('Signature of the Student', 68, 728);
+}
+
 function streamStudentReport(res, exam, row) {
-  const r = new Report({ footer: `${row.student.name} (${row.student.usn})  |  Learning Activity 1`, title: `Learning Activity 1 - ${row.student.usn}` });
-  r.pipe(res, `LearningActivity1_${row.student.usn}.pdf`);
-  r.titleBlock([exam.title]);
-  renderStudentSections(r, row, exam);
-  r.para('Note: browser-based examination restrictions are deterrents; results above reflect automated evaluation of submitted code against test cases.', { size: 7.5, color: COLORS.muted });
-  r.end();
+  const doc = new PDFDocument({
+    size: 'A4',
+    margin: 40,
+    bufferPages: true,
+    info: { Title: clean(`Program Report - ${row.student.usn}`), Author: 'DSA Examination Platform' },
+  });
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="${`ProgramReport_${row.student.usn}.pdf`.replace(/[^\w.\- ]/g, '_')}"`);
+  res.setHeader('Cache-Control', 'no-store');
+  doc.pipe(res);
+
+  // Page 1: Cover page
+  drawPesCoverPage(doc, exam, row);
+
+  // Page 2: Summary Table + Programs & Code
+  const left = 40;
+  const contentW = doc.page.width - 80;
+  const bottom = doc.page.height - 46;
+  const ensure = (h) => {
+    if (doc.y + h > bottom) doc.addPage();
+  };
+
+  doc.addPage();
+  doc.font('Helvetica-Bold').fontSize(13).fillColor(COLORS.primary)
+    .text(clean(`Marks Summary — ${row.student.name} (${row.student.usn})`), left, 45, { width: contentW });
+  doc.moveTo(left, doc.y + 3).lineTo(left + contentW, doc.y + 3).lineWidth(1).strokeColor(COLORS.primary).stroke();
+  doc.moveDown(0.7);
+
+  const cols = [
+    { label: '#', w: 22, align: 'center' },
+    { label: 'Program Title', w: 192 },
+    { label: 'Topic', w: 86 },
+    { label: 'Lang', w: 46, align: 'center' },
+    { label: 'Tests', w: 40, align: 'center' },
+    { label: 'Marks', w: 44, align: 'center' },
+    { label: 'Status', w: 85, align: 'center' },
+  ];
+  const totalW = cols.reduce((s, c) => s + c.w, 0);
+  const drawRow = (cells, isHdr, zebra) => {
+    doc.font(isHdr ? 'Helvetica-Bold' : 'Helvetica').fontSize(7.5);
+    const h = Math.max(
+      ...cells.map((val, i) => {
+        const cw = (cols[i].w / totalW) * contentW;
+        return doc.heightOfString(clean(val), { width: cw - 6 });
+      })
+    ) + 9;
+    ensure(h);
+    const y = doc.y;
+    doc.rect(left, y, contentW, h).fill(isHdr ? COLORS.head : zebra ? COLORS.zebra : '#ffffff');
+    let x = left;
+    cells.forEach((val, i) => {
+      const cw = (cols[i].w / totalW) * contentW;
+      doc.fillColor('#111827').font(isHdr ? 'Helvetica-Bold' : 'Helvetica').fontSize(7.5)
+        .text(clean(val), x + 3, y + 4.5, { width: cw - 6, align: cols[i].align || 'left' });
+      x += cw;
+    });
+    doc.rect(left, y, contentW, h).lineWidth(0.4).strokeColor(COLORS.line).stroke();
+    doc.y = y + h;
+  };
+
+  drawRow(cols.map((c) => c.label), true, false);
+  row.perQuestion.forEach((p, i) => {
+    drawRow(
+      [
+        String(i + 1),
+        p.title,
+        TOPIC_LABELS[p.topic] || p.topic,
+        p.bestLanguage ? (LANG_LABEL[p.bestLanguage] || p.bestLanguage) : '-',
+        p.attempted ? `${p.passed}/${p.total}` : '-',
+        `${p.marks}/${p.maxMarks}`,
+        String(p.status || '').replace(/_/g, ' '),
+      ],
+      false,
+      i % 2 === 1
+    );
+  });
+
+  doc.moveDown(0.5);
+  doc.font('Helvetica-Bold').fontSize(9.5).fillColor(COLORS.text)
+    .text(`Total Marks Obtained: ${row.totals.marks} / ${row.totals.maxMarks}   (${row.totals.pct}%)   |   Solved: ${row.totals.solved} / ${row.perQuestion.length}`, left, doc.y, { width: contentW, align: 'right' });
+
+  doc.moveDown(1);
+  ensure(50);
+  doc.font('Helvetica-Bold').fontSize(13).fillColor(COLORS.primary).text('Submitted Programs & Source Code', left, doc.y, { width: contentW });
+  doc.moveTo(left, doc.y + 3).lineTo(left + contentW, doc.y + 3).lineWidth(1).strokeColor(COLORS.primary).stroke();
+  doc.moveDown(0.7);
+
+  row.perQuestion.forEach((p, i) => {
+    const langText = p.bestLanguage ? (LANG_LABEL[p.bestLanguage] || p.bestLanguage) : 'No submission';
+    const testsText = p.attempted ? `${p.passed}/${p.total} passed` : 'Not attempted';
+    const metaText = `${langText}  |  ${testsText}  |  Marks: ${p.marks} / ${p.maxMarks}`;
+
+    const codeStr = clean(p.bestCode || 'Not attempted');
+    doc.font('Courier').fontSize(7.5);
+    const codeLines = codeStr.split('\n');
+    const maxBlockH = doc.page.height - 130;
+    ensure(60);
+
+    // Header strip
+    const hy = doc.y;
+    doc.rect(left, hy, contentW, 23).fill('#eff6ff');
+    doc.rect(left, hy, contentW, 23).lineWidth(0.7).strokeColor('#93c5fd').stroke();
+    doc.font('Helvetica-Bold').fontSize(9).fillColor(COLORS.primary)
+      .text(clean(`Q${i + 1}. ${p.title}`), left + 7, hy + 6.5, { width: contentW - 220, lineBreak: false });
+    doc.font('Helvetica-Bold').fontSize(8).fillColor('#111827')
+      .text(clean(metaText), left + contentW - 216, hy + 7, { width: 208, align: 'right', lineBreak: false });
+    doc.y = hy + 23;
+
+    // Code block (split cleanly across pages if very long)
+    const fullH = doc.font('Courier').fontSize(7.5).heightOfString(codeStr, { width: contentW - 14 }) + 12;
+    if (fullH <= maxBlockH) {
+      if (doc.y + fullH > bottom) {
+        doc.addPage();
+        doc.y = 45;
+      }
+      const cy = doc.y;
+      doc.rect(left, cy, contentW, fullH).fill('#f8fafc');
+      doc.rect(left, cy, contentW, fullH).lineWidth(0.5).strokeColor(COLORS.line).stroke();
+      doc.font('Courier').fontSize(7.5).fillColor('#0f172a')
+        .text(codeStr, left + 7, cy + 6, { width: contentW - 14 });
+      doc.y = cy + fullH + 12;
+    } else {
+      // Chunk lines across pages
+      const chunkSize = 42;
+      for (let k = 0; k < codeLines.length; k += chunkSize) {
+        const chunk = codeLines.slice(k, k + chunkSize).join('\n');
+        const ch = doc.font('Courier').fontSize(7.5).heightOfString(chunk, { width: contentW - 14 }) + 10;
+        if (doc.y + ch > bottom) doc.addPage();
+        const cy = doc.y;
+        doc.rect(left, cy, contentW, ch).fill('#f8fafc');
+        doc.rect(left, cy, contentW, ch).lineWidth(0.5).strokeColor(COLORS.line).stroke();
+        doc.font('Courier').fontSize(7.5).fillColor('#0f172a')
+          .text(chunk, left + 7, cy + 5, { width: contentW - 14 });
+        doc.y = cy + ch;
+      }
+      doc.y += 12;
+    }
+  });
+
+  // Footer page numbers on pages 2+
+  const range = doc.bufferedPageRange();
+  for (let i = 1; i < range.count; i++) {
+    doc.switchToPage(i);
+    const m = doc.page.margins.bottom;
+    doc.page.margins.bottom = 0;
+    doc.font('Helvetica').fontSize(7.5).fillColor(COLORS.muted)
+      .text(clean(`${row.student.name} (${row.student.usn})  |  Learning Activity 1   |   Page ${i + 1} of ${range.count}`), left, doc.page.height - 26, { width: contentW, align: 'center', lineBreak: false });
+    doc.page.margins.bottom = m;
+  }
+
+  doc.end();
 }
 
 // ---------------------------------------------------------------- consolidated report

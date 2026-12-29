@@ -109,6 +109,7 @@ function evaluateStudent(exam, link, session, subs) {
       passed: best ? best.passedCount : 0,
       total: best ? best.totalCount : 0,
       bestLanguage: best ? best.language : null,
+      bestCode: best ? best.sourceCode || null : null,
       compileErrors: qs.filter((s) => s.status === 'COMPILATION_ERROR').length,
       issues,
     };
@@ -206,6 +207,7 @@ async function buildExamDataset(examId, { studentId } = {}) {
       where: { examId, ...scope },
       select: {
         id: true, studentId: true, questionId: true, language: true, status: true, marks: true, passedCount: true, totalCount: true, createdAt: true, compileOutput: true,
+        ...(studentId ? { sourceCode: true } : {}),
         results: { select: { verdict: true, category: true, isPublic: true, stderr: true } },
       },
       orderBy: { createdAt: 'asc' },

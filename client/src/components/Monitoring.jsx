@@ -65,7 +65,8 @@ export default function Monitoring({ examId, refreshMs = 5000 }) {
     try {
       if (act.type === 'terminate') await api.post(`/exams/${examId}/terminate`, { studentId: act.row.studentId, reason: 'Terminated by administrator' });
       if (act.type === 'reset') await api.post(`/admin/exams/${examId}/students/${act.row.studentId}/reset-session`);
-      toast(act.type === 'reset' ? 'Session released' : 'Session terminated', 'success');
+      if (act.type === 'reenable') await api.post(`/admin/exams/${examId}/students/${act.row.studentId}/reenable-session`);
+      toast(act.type === 'reset' ? 'Session released' : act.type === 'reenable' ? 'Session re-enabled' : 'Session terminated', 'success');
       setAct(null);
       load();
     } catch (e) {
@@ -152,7 +153,12 @@ export default function Monitoring({ examId, refreshMs = 5000 }) {
                       <button className="btn-danger btn-sm" onClick={() => setAct({ type: 'terminate', row: s })}>Terminate</button>
                     </div>
                   )}
-                  {s.status === 'TERMINATED' && s.terminationReason && <span className="text-xs text-slate-500" title={s.terminationReason}>reason</span>}
+                  {s.status === 'TERMINATED' && (
+                    <div className="flex items-center gap-2">
+                      <button className="btn-primary btn-sm" onClick={() => setAct({ type: 'reenable', row: s })}>Re-enable session</button>
+                      {s.terminationReason && <span className="text-xs text-slate-500" title={s.terminationReason}>reason</span>}
+                    </div>
+                  )}
                 </td>
               </tr>
             ))}
@@ -184,9 +190,17 @@ export default function Monitoring({ examId, refreshMs = 5000 }) {
 
       <ConfirmDialog
         open={!!act}
-        title={act && act.type === 'reset' ? 'Release session?' : 'Terminate session?'}
-        message={act ? (act.type === 'reset' ? `Allow ${act.row.name} to reconnect from a different window. Their timer is not reset.` : `End the examination for ${act.row.name} (${act.row.usn}) immediately. This cannot be undone.`) : ''}
-        confirmLabel={act && act.type === 'reset' ? 'Release' : 'Terminate'}
+        title={act && act.type === 'reset' ? 'Release session?' : act && act.type === 'reenable' ? 'Re-enable session?' : 'Terminate session?'}
+        message={
+          act
+            ? act.type === 'reset'
+              ? `Allow ${act.row.name} to reconnect from a different window. Their timer is not reset.`
+              : act.type === 'reenable'
+                ? `Re-enable ${act.row.name} (${act.row.usn})'s terminated session, reset violations to 0, and allow them to resume?`
+                : `End the examination for ${act.row.name} (${act.row.usn}) immediately. This cannot be undone.`
+            : ''
+        }
+        confirmLabel={act && act.type === 'reset' ? 'Release' : act && act.type === 'reenable' ? 'Re-enable' : 'Terminate'}
         danger={act && act.type === 'terminate'}
         busy={busy}
         onConfirm={doAct}

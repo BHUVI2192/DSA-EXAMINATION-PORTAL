@@ -70,7 +70,7 @@ function ExamCard({ exam, user }) {
         {finished && (
           <button className="btn-secondary" onClick={loadSubs}><FileText className="h-4 w-4" /> View my submissions</button>
         )}
-        {finished && exam.resultsReleased && (
+        {finished && exam.resultsReleased && ['SUBMITTED', 'EXPIRED'].includes(s.status) && (
           <button className="btn-secondary" onClick={report} disabled={busy}>
             {busy ? <Spinner className="h-4 w-4" /> : <Download className="h-4 w-4" />} Download report (PDF)
           </button>

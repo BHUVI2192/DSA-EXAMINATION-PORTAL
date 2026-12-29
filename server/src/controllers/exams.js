@@ -207,6 +207,34 @@ exports.resetSession = asyncHandler(async (req, res) => {
   res.json({ message: 'Session released. The student can reconnect from any window.' });
 });
 
+exports.reenableSession = asyncHandler(async (req, res) => {
+  const exam = await prisma.exam.findUnique({ where: { id: req.params.id } });
+  if (!exam) throw new ApiError(404, 'NOT_FOUND', 'Examination not found');
+  const session = await prisma.examSession.findUnique({
+    where: { examId_studentId: { examId: req.params.id, studentId: req.params.studentId } },
+  });
+  if (!session) throw new ApiError(404, 'NO_SESSION', 'This student has no session to re-enable');
+  if (session.status !== 'TERMINATED') {
+    throw new ApiError(409, 'NOT_TERMINATED', 'Only terminated sessions can be re-enabled');
+  }
+  const now = new Date();
+  const nextEndsAt = session.endsAt > now ? session.endsAt : new Date(now.getTime() + exam.durationMinutes * 60000);
+  await prisma.examSession.update({
+    where: { id: session.id },
+    data: {
+      status: 'IN_PROGRESS',
+      violationCount: 0,
+      terminationReason: null,
+      finishedAt: null,
+      activeClientId: null,
+      lastHeartbeatAt: null,
+      endsAt: nextEndsAt,
+    },
+  });
+  await audit(req, 'SESSION_REENABLED', 'Exam', req.params.id, { studentId: req.params.studentId });
+  res.json({ message: 'Session re-enabled. The student can resume their examination.' });
+});
+
 // ------------------------------------------------------------------ shared reads
 exports.list = asyncHandler(async (req, res) => {
   await svc.syncExamWindows();

@@ -107,6 +107,7 @@ router.get('/code/submissions/:id', ...studentOnly, codeCtl.getSubmission);
 router.get('/admin/exams/:id/monitoring', ...adminOnly, monCtl.monitoring);
 router.get('/admin/exams/:id/violations', ...adminOnly, monCtl.violations);
 router.post('/admin/exams/:id/students/:studentId/reset-session', ...adminOnly, examCtl.resetSession);
+router.post('/admin/exams/:id/students/:studentId/reenable-session', ...adminOnly, examCtl.reenableSession);
 router.patch('/admin/exams/:id/students/:studentId', ...adminOnly, validate(schemas.exams.studentPatch), examCtl.setStudentOptions);
 
 // ---- reports
